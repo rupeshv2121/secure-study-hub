@@ -7,6 +7,7 @@ export interface SubjectPageItem {
   category_id?: string;
   created_at?: string;
   lectureCount?: number;
+  categories?: { id: string; name: string; color?: string | null } | null;
 }
 
 export interface CategoryPageItem {

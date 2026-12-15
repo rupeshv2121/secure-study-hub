@@ -2,8 +2,9 @@ import apiFetch from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { CheckCircle2, ChevronDown, CircleSlash, Loader2, MessageSquare, RefreshCw, Star } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 type FeedbackRecord = {
@@ -41,25 +42,33 @@ const AdminFeedback = () => {
   const [loading, setLoading] = useState(true);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
-  const fetchFeedback = async () => {
+  const fetchFeedback = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch('/feedbacks');
+      const res = await apiFetch(`/feedbacks?page=${page}&pageSize=${PAGE_SIZE}`);
       const body = await res.json();
+      if (!res.ok) throw new Error(body?.message || 'Failed to load feedback');
       setItems(body?.data || []);
+      setTotalPages(body?.pagination?.totalPages || 1);
       setExpandedId((current) => current && body?.data?.some((item: FeedbackRecord) => item.id === current) ? current : null);
     } catch (error) {
       console.error('Failed to load feedback', error);
-      toast.error('Failed to load feedback');
+      toast.error(error instanceof Error ? error.message : 'Failed to load feedback');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
     fetchFeedback();
-  }, []);
+  }, [fetchFeedback]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   const sortedItems = useMemo(() => {
     return [...items].sort((a, b) => {
@@ -191,6 +200,7 @@ const AdminFeedback = () => {
           </Card>
         ))}
       </div>
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
     </div>
   );
 };

@@ -9,6 +9,7 @@ import {
   AccordionTrigger,
 } from "@/components/ui/accordion";
 import { Button } from '@/components/ui/button';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { useAuth } from '@/contexts/AuthContext';
 import type { IndexCategory as Category } from '@/interfaces/pages/index';
 import {
@@ -26,50 +27,31 @@ import {
 import { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 
-type SubjectRecord = {
-  is_active?: boolean;
-  isActive?: boolean;
-  categoryId?: string;
-  category_id?: string;
-  category?: { id?: string | null } | null;
-  categories?: { id?: string | null } | null;
-};
-
-
-
 const Index = () => {
   const { user, loading } = useAuth();
   const navigate = useNavigate();
   const [categories, setCategories] = useState<Category[]>([]);
   const [loadingCategories, setLoadingCategories] = useState(false);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
   useEffect(() => {
     if (user) {
       fetchCategories();
     }
-  }, [user]);
+  }, [user, page]);
 
   const fetchCategories = async () => {
     setLoadingCategories(true);
     try {
-      const res = await apiFetch('/categories');
+      const res = await apiFetch(`/categories?page=${page}&pageSize=${PAGE_SIZE}`);
       const body = await res.json();
+      if (!res.ok) throw new Error(body?.message || 'Failed to load categories');
       const categoriesData = body?.data || [];
-
-      const res2 = await apiFetch('/subjects');
-      const body2 = await res2.json();
-      const subjectsData = ((body2?.data || []) as SubjectRecord[]).filter((subject) => subject.is_active === true || subject.isActive === true || subject.is_active === undefined);
-
-      const subjectCounts = new Map<string, number>();
-      subjectsData.forEach((subject) => {
-        const cid = subject.categoryId || subject.category_id || subject.category?.id || subject.categories?.id;
-        const count = subjectCounts.get(cid) || 0;
-        subjectCounts.set(cid, count + 1);
-      });
-
-      const categoriesWithCounts = categoriesData.map((category: Category) => ({
+      setTotalPages(body?.pagination?.totalPages || 1);
+      const categoriesWithCounts = categoriesData.map((category: Category & { _count?: { subjects?: number } }) => ({
         ...category,
-        subject_count: subjectCounts.get(category.id) || 0,
+        subject_count: category._count?.subjects || 0,
       }));
 
       setCategories(categoriesWithCounts);
@@ -79,6 +61,10 @@ const Index = () => {
       setLoadingCategories(false);
     }
   };
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   if (loading) {
     return (
@@ -542,13 +528,16 @@ const Index = () => {
               <Loader2 className="w-8 h-8 animate-spin text-primary" />
             </div>
           ) : (
-            <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
-              {categories.map((cat, index) => (
-                <div key={cat.id} className="animate-slide-up" style={{ animationDelay: `${index * 0.05}s` }}>
-                  <CategoryCard {...cat} />
-                </div>
-              ))}
-            </div>
+            <>
+              <div className="grid sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-4 gap-4">
+                {categories.map((cat, index) => (
+                  <div key={cat.id} className="animate-slide-up" style={{ animationDelay: `${index * 0.05}s` }}>
+                    <CategoryCard {...cat} />
+                  </div>
+                ))}
+              </div>
+              <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
+            </>
           )}
 
           {categories.length === 0 && !loadingCategories && (

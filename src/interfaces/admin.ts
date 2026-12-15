@@ -10,6 +10,7 @@ export interface Category {
 export interface Subject {
   id: string;
   name: string;
+  title?: string;
   description?: string | null;
   price?: number;
   is_active?: boolean;

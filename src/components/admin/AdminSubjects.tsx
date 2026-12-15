@@ -19,8 +19,9 @@ import {
 } from '@/components/ui/select';
 import { Switch } from '@/components/ui/switch';
 import { Textarea } from '@/components/ui/textarea';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { BookOpen, Edit, IndianRupee, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Category, Subject } from '@/interfaces/admin';
@@ -29,6 +30,8 @@ const AdminSubjects = () => {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingSubject, setEditingSubject] = useState<Subject | null>(null);
 
@@ -40,18 +43,23 @@ const AdminSubjects = () => {
     is_active: true,
   });
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    setLoading(true);
     try {
       const [subjectsRes, categoriesRes] = await Promise.all([
-        apiFetch('/subjects?includeInactive=true'),
-        apiFetch('/categories'),
+        apiFetch(`/subjects?includeInactive=true&page=${page}&pageSize=${PAGE_SIZE}`),
+        apiFetch('/categories?page=1&pageSize=100'),
       ]);
 
       const sbody = await subjectsRes.json();
       const cbody = await categoriesRes.json();
+      if (!subjectsRes.ok || !categoriesRes.ok) {
+        throw new Error(sbody?.message || cbody?.message || 'Failed to load subjects');
+      }
 
       const subs = sbody?.data || [];
       const cats = cbody?.data || [];
+      setTotalPages(sbody?.pagination?.totalPages || 1);
       // normalize subject.title -> name and keep the persisted subject-wise price
       setSubjects(
         subs.map((s: any) => ({
@@ -70,11 +78,15 @@ const AdminSubjects = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   const resetForm = () => {
     setFormData({ name: '', description: '', price: 0, category_id: '', is_active: true });
@@ -301,6 +313,7 @@ const AdminSubjects = () => {
           ))}
         </div>
       )}
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Create/Edit Subject Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

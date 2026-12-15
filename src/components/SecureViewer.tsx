@@ -198,7 +198,11 @@ const SecureViewer = ({ lectureId, slides }: SecureViewerProps) => {
         imageCache.current.set(slideIndex, img);
       }
 
-      img.onload = () => {
+      let drawn = false;
+      const drawImage = () => {
+        if (drawn) return;
+        drawn = true;
+
         // Set canvas size to match image aspect ratio
         const containerWidth = canvas.parentElement?.clientWidth || 800;
         const containerHeight = canvas.parentElement?.clientHeight || 450;
@@ -239,7 +243,9 @@ const SecureViewer = ({ lectureId, slides }: SecureViewerProps) => {
         ctx.restore();
       };
 
-      img.src = imageUrl;
+      img.onload = drawImage;
+      if (img.src !== imageUrl) img.src = imageUrl;
+      if (img.complete && img.naturalWidth > 0) drawImage();
     },
     [user?.email]
   );

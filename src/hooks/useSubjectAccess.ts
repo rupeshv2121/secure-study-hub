@@ -14,34 +14,19 @@ export const useSubjectAccess = () => {
     setLoading(true);
 
     if (user) {
-      fetchPurchases(user.id);
+      fetchPurchases();
     } else {
       setPurchasedSubjects(new Set());
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [user]);
 
-  const fetchPurchases = async (userId: string) => {
+  const fetchPurchases = async () => {
     try {
-      const res = await apiFetch("/purchases");
+      const res = await apiFetch("/purchases/access");
       const body = await res.json();
-      const purchases = body?.data || [];
-
-      // Purchases may include lecture or subject info; only approved entries unlock content.
-      const subjectIds = new Set<string>();
-      for (const p of purchases) {
-        if (p.userId && p.userId !== userId) continue;
-        const status = String(p.status || "").toUpperCase();
-        const isApproved = status === "APPROVED" || status === "COMPLETED";
-        if (!isApproved) continue;
-
-        if (p.subjectId) subjectIds.add(p.subjectId);
-        else if (p.subject && p.subject.id) subjectIds.add(p.subject.id);
-        else if (p.lecture && p.lecture.subjectId)
-          subjectIds.add(p.lecture.subjectId);
-      }
-
-      setPurchasedSubjects(subjectIds);
+      if (!res.ok) throw new Error(body?.message || "Failed to fetch purchases");
+      setPurchasedSubjects(new Set(body?.data?.approvedSubjectIds || []));
     } catch (e) {
       console.error("Failed to fetch purchases", e);
       setPurchasedSubjects(new Set());
@@ -72,7 +57,7 @@ export const useSubjectAccess = () => {
 
   const refreshPurchases = () => {
     if (user) {
-      fetchPurchases(user.id);
+      fetchPurchases();
     }
   };
 

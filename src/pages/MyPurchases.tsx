@@ -2,10 +2,12 @@ import apiFetch from '@/api/client';
 import BackButton from '@/components/BackButton';
 import Navbar from '@/components/Navbar';
 import PageLoader from '@/components/PageLoader';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
 import { useAuth } from '@/contexts/AuthContext';
+import { usePurchaseScreenshot } from '@/hooks/usePurchaseScreenshot';
 import type { Purchase } from '@/interfaces/pages/mypurchases';
 import { Calendar, ChevronDown, ChevronUp, Package, ScanSearch, ShieldCheck, XCircle } from 'lucide-react';
 import { useCallback, useEffect, useState } from 'react';
@@ -90,28 +92,23 @@ const MyPurchases = () => {
   const [purchases, setPurchases] = useState<Purchase[]>([]);
   const [loading, setLoading] = useState(true);
   const [expandedPurchaseId, setExpandedPurchaseId] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const { screenshotUrl, loading: screenshotLoading } = usePurchaseScreenshot(expandedPurchaseId);
 
   const toggleCard = (id: string) => {
     setExpandedPurchaseId((prev) => (prev === id ? null : id));
   };
 
   const fetchPurchases = useCallback(async () => {
+    setLoading(true);
     try {
       const currentUserId = user?.id;
-      const res = await apiFetch('/purchases');
+      const res = await apiFetch(`/purchases?page=${page}&pageSize=${PAGE_SIZE}`);
       const body = await res.json();
+      if (!res.ok) throw new Error(body?.message || 'Failed to load purchases');
       const data = (body?.data || []) as RawPurchase[];
-
-      const subjectsRes = await apiFetch('/subjects?includeInactive=true');
-      const subjectsBody = await subjectsRes.json();
-      const subjects = (subjectsBody?.data || []) as RawSubject[];
-      const subjectMap = new Map<string, RawSubject>();
-
-      subjects.forEach((subject) => {
-        if (subject.id) {
-          subjectMap.set(String(subject.id), subject);
-        }
-      });
+      setTotalPages(body?.pagination?.totalPages || 1);
 
       const normalized = data
         .map((purchase) => {
@@ -120,16 +117,14 @@ const MyPurchases = () => {
 
           const rawSubjectId = purchase.subjectId || purchase.subject?.id || purchase.lecture?.subjectId;
           const subjectId = rawSubjectId != null ? String(rawSubjectId) : null;
-          const subject = subjectId
-            ? subjectMap.get(subjectId) || purchase.subject || purchase.lecture?.subject || null
-            : purchase.subject || purchase.lecture?.subject || null;
+          const subject = purchase.subject || purchase.lecture?.subject || null;
 
           return {
             id: purchase.id,
             status: String(purchase.status || 'PENDING').toUpperCase() as Purchase['status'],
             purchased_at: purchase.createdAt || purchase.purchased_at || purchase.created_at || new Date().toISOString(),
             amount_paid: Number(purchase.amount || purchase.amount_paid || 0),
-            screenshot_url: purchase.screenshotUrl || purchase.screenshot_url || null,
+            screenshot_url: null,
             admin_note: purchase.adminNote || purchase.admin_note || null,
             reviewed_at: purchase.reviewedAt || purchase.reviewed_at || null,
             reviewed_by: purchase.reviewedBy || purchase.reviewed_by || null,
@@ -151,7 +146,7 @@ const MyPurchases = () => {
     } finally {
       setLoading(false);
     }
-  }, [user?.id]);
+  }, [page, user?.id]);
 
   useEffect(() => {
     if (!authLoading && !user) {
@@ -330,15 +325,19 @@ const MyPurchases = () => {
                           </div>
                         </div>
 
-                        {purchase.screenshot_url && (
-                          <a href={purchase.screenshot_url} target="_blank" rel="noreferrer" className="block w-44 md:w-48 ml-0 md:ml-4">
+                        {screenshotLoading ? (
+                          <div className="flex h-32 w-44 items-center justify-center text-xs text-muted-foreground md:h-36 md:w-48">
+                            Loading screenshot...
+                          </div>
+                        ) : screenshotUrl ? (
+                          <a href={screenshotUrl} target="_blank" rel="noreferrer" className="block w-44 md:w-48 ml-0 md:ml-4">
                             <img
-                              src={purchase.screenshot_url}
+                              src={screenshotUrl}
                               alt="Payment screenshot"
                               className="w-44 h-32 md:w-48 md:h-36 object-cover rounded-xl border shadow-sm"
                             />
                           </a>
-                        )}
+                        ) : null}
                       </div>
                     </CardContent>
                   )}
@@ -346,6 +345,9 @@ const MyPurchases = () => {
               );
             })}
           </div>
+        )}
+        {!loading && (
+          <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
         )}
       </main>
     </div>

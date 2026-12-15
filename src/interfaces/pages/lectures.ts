@@ -9,7 +9,7 @@ export interface LecturePageItem {
   view_count?: number;
   created_at?: string;
   sort_order?: number;
-  categories?: { id: string; name: string };
+  categories?: { id: string; name: string; color?: string | null };
   subjects?: { id: string; name: string };
 }
 

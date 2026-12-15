@@ -386,7 +386,11 @@ flowchart TB
 | POST | `/feedbacks` | pub | Submit feedback (auth optional) |
 | GET | `/feedbacks` | admin | All feedback for moderation |
 | PUT | `/feedbacks/:id/approve` | admin | Publish a testimonial |
+| GET | `/purchases/access` | auth | Compact subject entitlement summary |
+| GET | `/purchases/:id/screenshot` | auth | Owner/admin-only payment proof, loaded on demand |
 | POST | `/storage/:bucket/upload` | admin | Upload a file (multipart, field `file`) |
+
+Paginated catalogue and admin collection endpoints accept `page` (1-based) and `pageSize` (default 20, maximum 100). Responses keep the records in `data` and include `pagination: { page, pageSize, total, totalPages }`.
 | POST | `/storage/:bucket/remove` | admin | Delete objects |
 | GET | `/storage/:bucket/signed-url?path=` | auth | Mint a 300s signed URL |
 | GET | `/storage/:bucket/exists` | auth | Debug: does an object exist |
@@ -403,7 +407,7 @@ flowchart TB
 Tracked here so nobody rediscovers them the hard way:
 
 - **No automated tests** in any of the three repositories.
-- **Purchase screenshots are stored as base64 data URIs** in the `Purchase.screenshotPath` column rather than in object storage. Simple and self-contained, but it inflates row size and the payload of every purchase list query.
+- **Legacy purchase screenshots may still be base64 data URIs** in `Purchase.screenshotPath`. New proofs use private object storage; purchase lists omit screenshots and clients request them on demand through the owner/admin screenshot endpoint.
 - **No rate limiting** on `/auth/login` or `/auth/register`.
 - **`/auth/webhook` is unauthenticated** even though `SUPABASE_WEBHOOK_SECRET` exists in the backend config schema; the secret is not yet verified in the handler.
 - **The Supabase-Auth bridge is a dual path.** Password auth in Postgres is the live system; `/auth/sync`, `/auth/webhook` and the backend's `supabase/migrations/` directory are leftovers from the earlier Supabase-RLS architecture.

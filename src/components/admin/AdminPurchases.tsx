@@ -9,9 +9,11 @@ import {
   DialogTitle,
 } from '@/components/ui/dialog';
 import { Textarea } from '@/components/ui/textarea';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
+import { usePurchaseScreenshot } from '@/hooks/usePurchaseScreenshot';
 import type { AdminPurchaseRequest } from '@/interfaces/admin';
 import { CheckCircle2, ChevronDown, CircleSlash, Loader2, ScanSearch, ShieldCheck } from 'lucide-react';
-import { useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { toast } from 'sonner';
 
 const getStatusLabel = (status: AdminPurchaseRequest['status']) => {
@@ -45,78 +47,39 @@ const AdminPurchases = () => {
   const [busyId, setBusyId] = useState<string | null>(null);
   const [expandedId, setExpandedId] = useState<string | null>(null);
   const [zoomedScreenshot, setZoomedScreenshot] = useState<string | null>(null);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
+  const { screenshotUrl, loading: screenshotLoading } = usePurchaseScreenshot(expandedId);
 
-  const fetchRequests = async () => {
+  const fetchRequests = useCallback(async () => {
     setLoading(true);
     try {
-      const res = await apiFetch('/purchases');
+      const res = await apiFetch(`/purchases?page=${page}&pageSize=${PAGE_SIZE}`);
       const body = await res.json();
-      const requestsData = body?.data || [];
-      // Try to enrich requests with subject data when the API doesn't include it.
-      try {
-        const subsRes = await apiFetch('/subjects?includeInactive=true');
-        const subsBody = await subsRes.json();
-        const subs = subsBody?.data || [];
-        const subjectMap = new Map<string, any>();
-        subs.forEach((s: any) => {
-          if (s) {
-            if (s.id != null) subjectMap.set(String(s.id), s);
-            if ((s as any)._id != null) subjectMap.set(String((s as any)._id), s);
-          }
-        });
-
-        // helper to extract any likely subject id variant from a request
-        const extractSubjectId = (r: any) => {
-          const candidates = [
-            r.subjectId,
-            r.subject_id,
-            r.subject?.id,
-            r.subject?._id,
-            r.lecture?.subjectId,
-            r.lecture?.subject_id,
-            r.lecture?.subject?.id,
-            r.lecture?.subject?._id,
-            r.lecture?.subjects?.id,
-            r.lecture?.subjects?._id,
-          ];
-          for (const c of candidates) {
-            if (c != null) return String(c);
-          }
-          return null;
-        };
-
-        const enriched = requestsData.map((r: any) => {
-          if (!r.subject) {
-            const subId = extractSubjectId(r);
-            if (subId && subjectMap.has(subId)) {
-              return { ...r, subject: subjectMap.get(subId) };
+      if (!res.ok) throw new Error(body?.message || 'Failed to load purchase requests');
+      const requestsData = (body?.data || []).map((request: AdminPurchaseRequest) => ({
+        ...request,
+        subject: request.subject
+          ? {
+              ...request.subject,
+              name: request.subject.name || request.subject.title,
             }
-            // Log unresolved mapping to help debugging in the browser console
-            console.debug('AdminPurchases: could not resolve subject for request', { request: r, extractedSubjectId: subId });
-          }
-          return r;
-        });
-
-        console.debug('AdminPurchases: purchases fetched', { requestsData });
-        console.debug('AdminPurchases: subjects fetched', { subsCount: subs.length });
-        setRequests(enriched);
-      } catch (e) {
-        // If subjects fetch fails, fall back to raw requests
-        console.error('Failed to enrich requests with subjects', e);
-        setRequests(requestsData);
-      }
+          : request.subject,
+      }));
+      setRequests(requestsData);
+      setTotalPages(body?.pagination?.totalPages || 1);
       setExpandedId((current) => current && body?.data?.some((item: AdminPurchaseRequest) => item.id === current) ? current : null);
     } catch (error) {
       console.error('Failed to load purchase requests', error);
-      toast.error('Failed to load purchase requests');
+      toast.error(error instanceof Error ? error.message : 'Failed to load purchase requests');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
     fetchRequests();
-  }, []);
+  }, [fetchRequests]);
 
   const sortedRequests = useMemo(() => {
     return [...requests].sort((a, b) => {
@@ -215,17 +178,25 @@ const AdminPurchases = () => {
                   <div className="rounded-xl border bg-muted/30 p-4 mb-2">
                     <p className="text-xs uppercase tracking-wide text-muted-foreground">Subject</p>
                     <p className="mt-1 text-base font-semibold text-foreground">
-                      {request.subject?.name || request.subject?.title || request.subject || request.lecture?.title || 'Unknown subject'}
+                      {(typeof request.subject === 'string'
+                        ? request.subject
+                        : request.subject?.name || request.subject?.title) ||
+                        request.lecture?.title ||
+                        'Unknown subject'}
                     </p>
                   </div>
-                  {request.screenshotUrl ? (
+                  {screenshotLoading ? (
+                    <div className="flex h-56 items-center justify-center rounded-xl border text-sm text-muted-foreground">
+                      Loading screenshot...
+                    </div>
+                  ) : screenshotUrl ? (
                     <button
                       type="button"
-                      onClick={() => setZoomedScreenshot(request.screenshotUrl || null)}
+                      onClick={() => setZoomedScreenshot(screenshotUrl)}
                       className="block w-full overflow-hidden rounded-xl border text-left transition-transform hover:scale-[1.01]"
                     >
                       <img
-                        src={request.screenshotUrl}
+                        src={screenshotUrl}
                         alt="Payment screenshot"
                         className="h-56 w-full object-cover"
                       />
@@ -290,6 +261,8 @@ const AdminPurchases = () => {
           </Card>
         ))}
       </div>
+
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
 
       <Dialog open={Boolean(zoomedScreenshot)} onOpenChange={(open) => !open && setZoomedScreenshot(null)}>
         <DialogContent className="max-w-5xl p-0 overflow-hidden sm:rounded-2xl">

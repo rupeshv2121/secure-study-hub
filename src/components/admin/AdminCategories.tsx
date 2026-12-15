@@ -11,8 +11,9 @@ import {
 import { Input } from '@/components/ui/input';
 import { Label } from '@/components/ui/label';
 import { Textarea } from '@/components/ui/textarea';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { Edit, FolderOpen, Plus, Trash2 } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Category } from '@/interfaces/admin';
@@ -30,6 +31,8 @@ const COLOR_OPTIONS = [
 const AdminCategories = () => {
   const [categories, setCategories] = useState<Category[]>([]);
   const [loading, setLoading] = useState(true);
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   const [dialogOpen, setDialogOpen] = useState(false);
   const [editingCategory, setEditingCategory] = useState<Category | null>(null);
   
@@ -40,22 +43,29 @@ const AdminCategories = () => {
     color: '#0ea5e9',
   });
 
-  const fetchCategories = async () => {
+  const fetchCategories = useCallback(async () => {
+    setLoading(true);
     try {
-      const res = await apiFetch('/categories');
+      const res = await apiFetch(`/categories?page=${page}&pageSize=${PAGE_SIZE}`);
       const body = await res.json();
+      if (!res.ok) throw new Error(body?.message || 'Failed to load categories');
       setCategories(body?.data || []);
+      setTotalPages(body?.pagination?.totalPages || 1);
     } catch (e) {
       console.error(e);
-      toast.error('Failed to load categories');
+      toast.error(e instanceof Error ? e.message : 'Failed to load categories');
     } finally {
       setLoading(false);
     }
-  };
+  }, [page]);
 
   useEffect(() => {
     fetchCategories();
-  }, []);
+  }, [fetchCategories]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   const resetForm = () => {
     setFormData({ name: '', description: '', icon: 'BookOpen', color: '#0ea5e9' });
@@ -292,6 +302,7 @@ const AdminCategories = () => {
           ))}
         </div>
       )}
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
     </div>
   );
 };

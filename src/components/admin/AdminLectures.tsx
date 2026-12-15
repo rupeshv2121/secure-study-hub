@@ -2,6 +2,7 @@ import apiFetch from '@/api/client';
 import { Badge } from '@/components/ui/badge';
 import { Button } from '@/components/ui/button';
 import { Card, CardContent, CardHeader, CardTitle } from '@/components/ui/card';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import {
     Dialog,
     DialogContent,
@@ -37,7 +38,7 @@ import {
 } from '@dnd-kit/sortable';
 import { CSS } from '@dnd-kit/utilities';
 import { Edit, Eye, EyeOff, FileText, GripVertical, Plus, Trash2, Upload } from 'lucide-react';
-import { useEffect, useState } from 'react';
+import { useCallback, useEffect, useState } from 'react';
 import { toast } from 'sonner';
 
 import type { Category, Lecture, LectureSlide, Subject } from '@/interfaces/admin';
@@ -173,6 +174,8 @@ const AdminLectures = () => {
   const [slidePreviewUrls, setSlidePreviewUrls] = useState<Record<string, { url: string; kind: 'pdf' | 'image' }>>({});
   const [driveFileIds, setDriveFileIds] = useState('');
   const [selectedSubjectFilter, setSelectedSubjectFilter] = useState<string>('all');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
   const [formData, setFormData] = useState({
     title: '',
@@ -190,21 +193,33 @@ const AdminLectures = () => {
     })
   );
 
-  const fetchData = async () => {
+  const fetchData = useCallback(async () => {
+    setLoading(true);
     try {
+      const lectureQuery = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (selectedSubjectFilter !== 'all' && selectedSubjectFilter !== 'none') {
+        lectureQuery.set('subjectId', selectedSubjectFilter);
+      }
       const [lecturesRes, categoriesRes, subjectsRes] = await Promise.all([
-        apiFetch('/lectures'),
-        apiFetch('/categories'),
-        apiFetch('/subjects?includeInactive=true'),
+        apiFetch(`/lectures?${lectureQuery}`),
+        apiFetch('/categories?page=1&pageSize=100'),
+        apiFetch('/subjects?includeInactive=true&page=1&pageSize=100'),
       ]);
 
       const lbody = await lecturesRes.json();
       const cbody = await categoriesRes.json();
       const sbody = await subjectsRes.json();
+      if (!lecturesRes.ok || !categoriesRes.ok || !subjectsRes.ok) {
+        throw new Error(lbody?.message || cbody?.message || sbody?.message || 'Failed to load lectures data');
+      }
 
       const rawLectures = lbody?.data || [];
       const cats = cbody?.data || [];
       const subs = sbody?.data || [];
+      setTotalPages(lbody?.pagination?.totalPages || 1);
 
       // Normalize backend camelCase to frontend expected snake_case fields
       const mapped = rawLectures.map((l: any) => ({
@@ -231,11 +246,15 @@ const AdminLectures = () => {
     } finally {
       setLoading(false);
     }
-  };
+  }, [page, selectedSubjectFilter]);
 
   useEffect(() => {
     fetchData();
-  }, []);
+  }, [fetchData]);
+
+  useEffect(() => {
+    if (page > totalPages) setPage(totalPages);
+  }, [page, totalPages]);
 
   useEffect(() => {
     let cancelled = false;
@@ -547,17 +566,24 @@ const AdminLectures = () => {
     const newIndex = filteredLectures.findIndex((l) => l.id === over.id);
 
     const reorderedLectures = arrayMove(filteredLectures, oldIndex, newIndex);
+    const currentOrders = filteredLectures
+      .map((lecture) => lecture.sort_order)
+      .sort((a, b) => a - b);
+    const reorderedWithOrders = reorderedLectures.map((lecture, index) => ({
+      ...lecture,
+      sort_order: currentOrders[index],
+    }));
     
     // Update local state immediately for smooth UX
     setLectures(prev => {
       const otherLectures = prev.filter(l => !filteredLectures.some(fl => fl.id === l.id));
-      return [...otherLectures, ...reorderedLectures].sort((a, b) => a.sort_order - b.sort_order);
+      return [...otherLectures, ...reorderedWithOrders].sort((a, b) => a.sort_order - b.sort_order);
     });
 
     // Update sort_order in database
-    const updates = reorderedLectures.map((lecture, index) => ({
+    const updates = reorderedWithOrders.map((lecture) => ({
       id: lecture.id,
-      sort_order: index + 1,
+      sort_order: lecture.sort_order,
     }));
 
     for (const update of updates) {
@@ -581,7 +607,10 @@ const AdminLectures = () => {
       <div className="flex items-center justify-between flex-wrap gap-4">
         <h2 className="text-xl font-semibold text-foreground">Lectures</h2>
         <div className="flex items-center gap-3">
-          <Select value={selectedSubjectFilter} onValueChange={setSelectedSubjectFilter}>
+          <Select value={selectedSubjectFilter} onValueChange={(value) => {
+            setPage(1);
+            setSelectedSubjectFilter(value);
+          }}>
             <SelectTrigger className="w-48">
               <SelectValue placeholder="Filter by subject" />
             </SelectTrigger>
@@ -661,6 +690,7 @@ const AdminLectures = () => {
           </SortableContext>
         </DndContext>
       )}
+      <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
 
       {/* Create/Edit Lecture Dialog */}
       <Dialog open={dialogOpen} onOpenChange={setDialogOpen}>

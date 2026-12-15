@@ -4,6 +4,7 @@ import Navbar from '@/components/Navbar';
 import PageLoader from '@/components/PageLoader';
 import SubjectCard from '@/components/SubjectCard';
 import { Button } from '@/components/ui/button';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import {
   Dialog,
   DialogContent,
@@ -38,6 +39,8 @@ const Subjects = () => {
   const [lectureCounts, setLectureCounts] = useState<Map<string, number>>(new Map());
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
   
   // Purchase dialog state
   const [purchaseDialogOpen, setPurchaseDialogOpen] = useState(false);
@@ -63,7 +66,7 @@ const Subjects = () => {
     if (user) {
       fetchData();
     }
-  }, [user?.id, categoryFilter]);
+  }, [user?.id, categoryFilter, page, search]);
 
   useEffect(() => {
     // Update selected category name when categories are loaded
@@ -83,22 +86,25 @@ const Subjects = () => {
     setLoading(true);
     const activeUserId = user?.id;
     try {
-      const [catsRes, subsRes] = await Promise.all([apiFetch('/categories'), apiFetch('/subjects')]);
+      const categoryQuery = new URLSearchParams({ page: '1', pageSize: '100' });
+      const subjectQuery = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (categoryFilter !== 'all') subjectQuery.set('categoryId', categoryFilter);
+      if (search.trim()) subjectQuery.set('search', search.trim());
+      const [catsRes, subsRes] = await Promise.all([
+        apiFetch(`/categories?${categoryQuery}`),
+        apiFetch(`/subjects?${subjectQuery}`),
+      ]);
       const catsBody = await catsRes.json();
       const subsBody = await subsRes.json();
       const cats = catsBody?.data || [];
       let subs = subsBody?.data || [];
+      setTotalPages(subsBody?.pagination?.totalPages || 1);
 
       setCategories(cats);
 
-      if (categoryFilter !== 'all') {
-        subs = subs.filter((s: any) =>
-          s.categoryId === categoryFilter ||
-          s.category_id === categoryFilter ||
-          s.category?.id === categoryFilter ||
-          s.categories?.id === categoryFilter,
-        );
-      }
       subs = subs.filter((s: any) => s.is_active === true || s.isActive === true || s.is_active === undefined);
       setSubjects(
         subs.map((s: any) => ({
@@ -107,43 +113,27 @@ const Subjects = () => {
           category_id: s.categoryId ?? s.category_id ?? s.category?.id ?? s.categories?.id,
           categories: s.category ?? s.categories,
           price: typeof s.price === 'number' ? s.price : parseFloat(s.price || '') || 0,
+          lectureCount: s._count?.lectures ?? 0,
         })),
       );
 
       // Fetch user's purchases
       if (activeUserId) {
-        const purchasesRes = await apiFetch('/purchases');
+        const purchasesRes = await apiFetch('/purchases/access');
         const purchasesBody = await purchasesRes.json();
-        const purchases = purchasesBody?.data || [];
-        const approved = new Set<string>();
-        const pending = new Set<string>();
-        purchases.forEach((p: any) => {
-          if (p.userId && p.userId !== activeUserId) return;
-          const sid = p.subjectId || p.subject?.id || p.lecture?.subjectId;
-          if (!sid) return;
-          const status = String(p.status || '').toUpperCase();
-          if (status === 'APPROVED' || status === 'COMPLETED') {
-            approved.add(sid);
-          } else if (status === 'PENDING') {
-            pending.add(sid);
-          }
-        });
-        setApprovedSubjects(approved);
-        setPendingSubjects(pending);
+        if (!purchasesRes.ok) throw new Error(purchasesBody?.message || 'Failed to load purchase access');
+        setApprovedSubjects(new Set(purchasesBody?.data?.approvedSubjectIds || []));
+        setPendingSubjects(new Set(purchasesBody?.data?.pendingSubjectIds || []));
       }
 
-      // Lecture counts per subject
-      const lecturesRes = await apiFetch('/lectures');
-      const lecturesBody = await lecturesRes.json();
-      const lectures = lecturesBody?.data || [];
-      const counts = new Map<string, number>();
-      lectures.forEach((l: any) => {
-        const sid = l.subject_id || l.subjectId || l.subjects?.id;
-        if (sid) {
-          counts.set(sid, (counts.get(sid) || 0) + 1);
-        }
-      });
-      setLectureCounts(counts);
+      setLectureCounts(
+        new Map(
+          subs.map((subject: any) => [
+            String(subject.id),
+            subject._count?.lectures ?? 0,
+          ]),
+        ),
+      );
 
       // subject cards use the persisted subject price
       setSubjects((prev) => prev.map((s) => ({ ...s, price: s.price ?? 0 })));
@@ -151,7 +141,12 @@ const Subjects = () => {
       // If a purchaseSubject query param is present, auto-open the purchase dialog for that subject
       const purchaseSubjectId = searchParams.get('purchaseSubject');
       if (purchaseSubjectId) {
-        const target = (subs || []).find((ss: any) => ss.id === purchaseSubjectId || ss.id === decodeURIComponent(purchaseSubjectId));
+        let target = (subs || []).find((ss: any) => ss.id === purchaseSubjectId || ss.id === decodeURIComponent(purchaseSubjectId));
+        if (!target) {
+          const targetRes = await apiFetch(`/subjects/${encodeURIComponent(purchaseSubjectId)}`);
+          const targetBody = await targetRes.json();
+          target = targetBody?.data;
+        }
         if (target) {
           const subjectObj = {
             ...target,
@@ -300,14 +295,20 @@ const Subjects = () => {
             <Input
               placeholder="Search subjects..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="pl-10"
             />
           </div>
 
           <Select
             value={categoryFilter}
-            onValueChange={(val) => setSearchParams({ category: val })}
+            onValueChange={(val) => {
+              setPage(1);
+              setSearchParams({ category: val });
+            }}
           >
             <SelectTrigger className="w-full sm:w-48">
               <SelectValue placeholder="All Categories" />
@@ -349,6 +350,9 @@ const Subjects = () => {
           <div className="text-center py-12 text-muted-foreground">
             {search ? 'No subjects match your search.' : 'No subjects available yet.'}
           </div>
+        )}
+        {!loading && (
+          <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
         )}
       </main>
 

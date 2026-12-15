@@ -3,6 +3,7 @@ import BackButton from '@/components/BackButton';
 import LectureCard from '@/components/LectureCard';
 import Navbar from '@/components/Navbar';
 import PageLoader from '@/components/PageLoader';
+import PaginationControls, { PAGE_SIZE } from '@/components/PaginationControls';
 import { Input } from '@/components/ui/input';
 import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from '@/components/ui/select';
 import { useAuth } from '@/contexts/AuthContext';
@@ -24,6 +25,8 @@ const Lectures = () => {
   const [subjects, setSubjects] = useState<Subject[]>([]);
   const [loading, setLoading] = useState(true);
   const [search, setSearch] = useState('');
+  const [page, setPage] = useState(1);
+  const [totalPages, setTotalPages] = useState(1);
 
   const categoryFilter = searchParams.get('category') || 'all';
   const subjectFilter = searchParams.get('subject') || 'all';
@@ -38,22 +41,35 @@ const Lectures = () => {
     if (user) {
       fetchData();
     }
-  }, [user, categoryFilter, subjectFilter]);
+  }, [user, categoryFilter, subjectFilter, page, search]);
 
   const fetchData = async () => {
     setLoading(true);
     try {
-      const [catsRes, subsRes] = await Promise.all([apiFetch('/categories'), apiFetch('/subjects')]);
+      const lookupQuery = '?page=1&pageSize=100';
+      const [catsRes, subsRes] = await Promise.all([
+        apiFetch(`/categories${lookupQuery}`),
+        apiFetch(`/subjects${lookupQuery}`),
+      ]);
       const catsBody = await catsRes.json();
       const subsBody = await subsRes.json();
       setCategories(catsBody?.data || []);
       setSubjects((subsBody?.data || []).filter((s: any) => s.is_active === true || s.isActive === true || s.is_active === undefined));
 
       // Fetch lectures (optionally filtered by subject)
-      const lecturesPath = subjectFilter !== 'all' ? `/lectures?subjectId=${encodeURIComponent(subjectFilter)}` : '/lectures';
+      const lectureQuery = new URLSearchParams({
+        page: String(page),
+        pageSize: String(PAGE_SIZE),
+      });
+      if (subjectFilter !== 'all') lectureQuery.set('subjectId', subjectFilter);
+      if (categoryFilter !== 'all') lectureQuery.set('categoryId', categoryFilter);
+      if (search.trim()) lectureQuery.set('search', search.trim());
+      const lecturesPath = `/lectures?${lectureQuery}`;
       const lecturesRes = await apiFetch(lecturesPath);
       const lecturesBody = await lecturesRes.json();
-      let lecturesData = (lecturesBody?.data || []).map((l: any) => ({
+      if (!lecturesRes.ok) throw new Error(lecturesBody?.message || 'Failed to load lectures');
+      setTotalPages(lecturesBody?.pagination?.totalPages || 1);
+      const lecturesData = (lecturesBody?.data || []).map((l: any) => ({
         ...l,
         category_id: l.categoryId ?? l.category_id ?? l.subject?.category?.id ?? l.subject?.categoryId ?? l.subject?.category_id,
         categories: l.categories ?? l.subject?.category,
@@ -63,17 +79,6 @@ const Lectures = () => {
         view_count: l.viewCount ?? l.view_count ?? 0,
         is_free_preview: l.isFreePreview ?? l.is_free_preview ?? false,
       }));
-
-      // Apply category filter client-side if needed
-      if (categoryFilter !== 'all') {
-        lecturesData = lecturesData.filter(
-          (l: any) =>
-            l.category_id === categoryFilter ||
-            l.categories?.id === categoryFilter ||
-            l.subject?.category?.id === categoryFilter ||
-            l.subject?.categoryId === categoryFilter,
-        );
-      }
 
       setLectures(lecturesData);
     } catch (e) {
@@ -135,7 +140,10 @@ const Lectures = () => {
             <Input
               placeholder="Search lectures..."
               value={search}
-              onChange={(e) => setSearch(e.target.value)}
+              onChange={(e) => {
+                setSearch(e.target.value);
+                setPage(1);
+              }}
               className="pl-10"
             />
           </div>
@@ -143,6 +151,7 @@ const Lectures = () => {
           <Select
             value={categoryFilter}
             onValueChange={(val) => {
+              setPage(1);
               const newParams = new URLSearchParams(searchParams);
               newParams.set('category', val);
               setSearchParams(newParams);
@@ -175,8 +184,8 @@ const Lectures = () => {
                     id={lec.id}
                     title={lec.title}
                     description={lec.description}
-                    categoryName={lec.categories?.name || lec.subject?.category?.name || 'Uncategorized'}
-                    categoryColor={lec.categories?.color || lec.subject?.category?.color || null}
+                    categoryName={lec.categories?.name || 'Uncategorized'}
+                    categoryColor={lec.categories?.color || null}
                     viewCount={lec.view_count}
                     createdAt={lec.created_at}
                     isLocked={!canView}
@@ -190,6 +199,9 @@ const Lectures = () => {
           <div className="text-center py-12 text-muted-foreground">
             {search ? 'No lectures match your search.' : 'No lectures available yet.'}
           </div>
+        )}
+        {!loading && (
+          <PaginationControls page={page} totalPages={totalPages} onPageChange={setPage} />
         )}
       </main>
     </div>
