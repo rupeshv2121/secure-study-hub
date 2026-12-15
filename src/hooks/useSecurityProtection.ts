@@ -14,8 +14,8 @@ export const useSecurityProtection = ({
     (e: KeyboardEvent) => {
       const key = e.key.toLowerCase();
 
-      // Block: Ctrl+S, Ctrl+P, Ctrl+C, Ctrl+U, Ctrl+A
-      if (e.ctrlKey && ["s", "p", "c", "u", "a"].includes(key)) {
+      // Block: Ctrl+P, Ctrl+C, Ctrl+U, Ctrl+A. Saving PDFs is allowed.
+      if (e.ctrlKey && ["p", "c", "u", "a"].includes(key)) {
         e.preventDefault();
         e.stopPropagation();
         onSecurityWarning("This action is disabled for content protection.");

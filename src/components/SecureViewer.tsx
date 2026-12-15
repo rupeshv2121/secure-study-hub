@@ -3,8 +3,9 @@ import { Button } from '@/components/ui/button';
 import { useAuth } from '@/contexts/AuthContext';
 import { useSecurityProtection } from '@/hooks/useSecurityProtection';
 import type { SecureViewerProps } from '@/interfaces/secureviewer';
-import { AlertTriangle, ChevronLeft, ChevronRight, Lock, Maximize, Minimize, Shield, ZoomIn, ZoomOut } from 'lucide-react';
+import { AlertTriangle, ChevronLeft, ChevronRight, Download, Lock, Maximize, Minimize, Shield, ZoomIn, ZoomOut } from 'lucide-react';
 import { Suspense, lazy, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { toast } from 'sonner';
 
 // pdf.js is large — only download it when a lecture actually contains a PDF.
 const PdfCanvasViewer = lazy(() => import('@/components/PdfCanvasViewer'));
@@ -39,6 +40,7 @@ const SecureViewer = ({ lectureId, slides }: SecureViewerProps) => {
   const [zoom, setZoom] = useState(1);
   const [isBlurred, setIsBlurred] = useState(false);
   const [isFullscreen, setIsFullscreen] = useState(false);
+  const [isDownloading, setIsDownloading] = useState(false);
   const [warningMessage, setWarningMessage] = useState('');
   const [warningType, setWarningType] = useState<'warning' | 'error'>('warning');
   const viewerRef = useRef<HTMLDivElement>(null);
@@ -126,6 +128,41 @@ const SecureViewer = ({ lectureId, slides }: SecureViewerProps) => {
     const fetchedAt = urlFetchedAt.current.get(slideIndex);
     return fetchedAt !== undefined && Date.now() - fetchedAt > SIGNED_URL_TTL_MS;
   }, []);
+
+  const downloadCurrentPdf = useCallback(async () => {
+    const slideIndex = currentSlide;
+    const storagePath = resolveSlidePath(sortedSlides[slideIndex]);
+    if (!storagePath) {
+      toast.error('This slide does not have a downloadable file.');
+      return;
+    }
+
+    setIsDownloading(true);
+    try {
+      let url = slideUrls[slideIndex];
+      if (!url || isUrlStale(slideIndex)) {
+        url = (await getSignedUrl(storagePath, slideIndex)) || '';
+      }
+      if (!url) throw new Error('Could not get a download link for this PDF.');
+
+      const response = await fetch(url);
+      if (!response.ok) throw new Error(`PDF download failed (${response.status}).`);
+
+      const objectUrl = URL.createObjectURL(await response.blob());
+      const link = document.createElement('a');
+      link.href = objectUrl;
+      link.download = `lecture-${lectureId}-slide-${resolveSlideNumber(sortedSlides[slideIndex], slideIndex)}.pdf`;
+      document.body.appendChild(link);
+      link.click();
+      link.remove();
+      window.setTimeout(() => URL.revokeObjectURL(objectUrl), 1000);
+    } catch (error) {
+      console.error('Error downloading PDF:', error);
+      toast.error(error instanceof Error ? error.message : 'Failed to download PDF.');
+    } finally {
+      setIsDownloading(false);
+    }
+  }, [currentSlide, getSignedUrl, isUrlStale, lectureId, resolveSlideNumber, resolveSlidePath, slideUrls, sortedSlides]);
 
   // Cleanup any object URLs created for Drive blobs (on unmount only; revoking on every
   // slideUrls change would break Drive slides the user navigates back to)
@@ -376,6 +413,18 @@ const SecureViewer = ({ lectureId, slides }: SecureViewerProps) => {
           <Button variant="ghost" size="icon" onClick={toggleFullscreen} title={isFullscreen ? 'Exit Fullscreen' : 'Enter Fullscreen'}>
             {isFullscreen ? <Minimize className="w-4 h-4" /> : <Maximize className="w-4 h-4" />}
           </Button>
+          {isPdfSlide && (
+            <Button
+              variant="ghost"
+              size="icon"
+              onClick={downloadCurrentPdf}
+              disabled={isDownloading}
+              title="Download PDF"
+              aria-label="Download PDF"
+            >
+              <Download className="w-4 h-4" />
+            </Button>
+          )}
         </div>
 
         <div className="text-sm text-muted-foreground">

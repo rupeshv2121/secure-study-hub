@@ -43,7 +43,7 @@ const PdfCanvasViewer = ({ url, watermarkText, zoom }: PdfCanvasViewerProps) => 
   useEffect(() => {
     setDoc(null);
     setError('');
-    const task = pdfjs.getDocument({ url });
+    const task = pdfjs.getDocument({ url, disableRange: true });
     task.promise.then(setDoc).catch((e: unknown) => {
       console.error('Error loading PDF:', e);
       setError('Could not load this PDF. Please try again.');
@@ -83,7 +83,6 @@ const PdfCanvasViewer = ({ url, watermarkText, zoom }: PdfCanvasViewerProps) => 
             const ctx = canvas.getContext('2d');
             if (!ctx) return;
             await page.render({
-              canvas,
               canvasContext: ctx,
               viewport,
               transform: ratio !== 1 ? [ratio, 0, 0, ratio, 0, 0] : undefined,
